@@ -1,0 +1,108 @@
+# Builds Prism.app for Apple Silicon and Intel Macs and publishes a GitHub release.
+#
+# A release is made when a version tag like v0.1.0 is pushed.
+# You can also run the build by hand from the Actions tab (no release is published).
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' server.py)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; building only."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Will publish $TAG."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-mac:
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: apple-silicon
+          - runner: macos-15-intel
+            arch: intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.txt
+
+      - name: Build Prism.app
+        run: ./build_mac_app.sh
+
+      - name: Check the built app starts
+        run: |
+          export PRISM_DATA_DIR="$RUNNER_TEMP/prism-data"
+          dist/Prism.app/Contents/MacOS/Prism --version
+          dist/Prism.app/Contents/MacOS/Prism --no-open --port 8798 &
+          APP=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8798/ >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8798/ | grep -q "PRISM_TOKEN"
+          curl -sf -o /dev/null http://127.0.0.1:8798/static/app.js
+          TOKEN=$(curl -sf http://127.0.0.1:8798/ | sed -n 's/.*PRISM_TOKEN = "\([^"]*\)".*/\1/p')
+          curl -sf -H "X-Prism-Token: $TOKEN" http://127.0.0.1:8798/api/state | grep -q '"clues"'
+          kill $APP
+
+      - name: Zip the app
+        run: ditto -c -k --keepParent dist/Prism.app "Prism-macOS-${{ matrix.arch }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prism-macOS-${{ matrix.arch }}
+          path: Prism-macOS-${{ matrix.arch }}.zip
+
+  release:
+    needs: [version, build-mac]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "Prism ${TAG#v}" \
+            --notes-file .github/release-notes.md
