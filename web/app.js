@@ -31,6 +31,15 @@ const ICONS = {
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>',
+  compass: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
+  sparkle: '<path d="M12 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8 1.8-5zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/>',
+  bolt: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z"/>',
+  flame: '<path d="M12 21a6 6 0 0 0 6-6c0-3.5-2.5-5.5-3.5-8.5-1.5 1.5-2 3-2 4.5C11 9.5 10 8 10 5.5 7.5 7.5 6 10.5 6 15a6 6 0 0 0 6 6z"/>',
+  layers: '<path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8 12 3.5zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/>',
+  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
 };
 const icon = (name, size = 16) =>
   h("span", {
@@ -39,13 +48,33 @@ const icon = (name, size = 16) =>
   });
 
 function toast(text, kind = "") {
-  const el = h("div", { class: "toast " + kind }, text);
+  const lead = kind === "celebrate" ? icon("sparkle", 16) : kind === "good" ? icon("check", 16) : kind === "bad" ? icon("x", 16) : null;
+  const el = h("div", { class: "toast " + kind }, lead, h("span", {}, text));
   document.getElementById("toasts").append(el);
   setTimeout(() => el.classList.add("out"), 2600);
   setTimeout(() => el.remove(), 3000);
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+
+// Each category keeps one hue everywhere it appears (chips, notebook sections, dots).
+const CAT_HUE = { Literature: 262, History: 28, Science: 158, "Fine Arts": 330, Religion: 48, Mythology: 292, Philosophy: 210,
+  "Social Science": 188, "Current Events": 4, Geography: 120, "Other Academic": 232, "Pop Culture": 350, Other: 230 };
+const catStyle = (cat) => `--cat:${CAT_HUE[cat] ?? 230}`;
+const catDot = (cat) => h("span", { class: "cat-dot", style: catStyle(cat) });
+
+const dayKey = (t) => new Date(t * 1000).toDateString();
+/** What the user did today, and how many days in a row they've written clues. */
+function progress() {
+  const today = dayKey(Date.now() / 1000);
+  const todays = S.clues.filter((c) => dayKey(c.created) === today);
+  const days = new Set(S.clues.map((c) => dayKey(c.created)));
+  let streak = 0;
+  const d = new Date();
+  if (!days.has(d.toDateString())) d.setDate(d.getDate() - 1); // today isn't over yet
+  while (days.has(d.toDateString())) { streak++; d.setDate(d.getDate() - 1); }
+  return { clues: todays.length, answers: new Set(todays.map((c) => answerKey(c.answer))).size, streak };
+}
 const answerKey = (answer) => [...parseAnswer("", answer).keys][0] || fold(answer);
 // A day's page has three kinds of line per answer: clues, the indicator, and the obvious clue last.
 const KIND_ORDER = { clue: 0, indicator: 1, obvious: 2 };
@@ -364,7 +393,7 @@ function lumenDot(c) {
 function clueItem(c, ctx = null) {
   const kind = kindOf(c);
   const body = c.segments.map((s) => (s.b ? h("b", {}, s.t) : s.t));
-  return h("li", { class: "k-" + kind },
+  return h("li", { class: "k-" + kind + (S.justSaved === c.id ? " fresh" : "") },
     h("span", { class: "clue-text" },
       kind === "obvious" ? [h("span", { class: "kind" }, "Obvious Clue: "), body]
         : kind === "indicator" ? [h("span", { class: "kind" }, "Indicator is generally "), "“", body, "”"] : body),
@@ -483,9 +512,13 @@ function openComposer({ ctx = null, text = "", spans = [], source = "", clue = n
           answer: answer.value, answer_full: ctx?.answerFull || "", category: ctx?.category || "", subcategory: ctx?.alt || ctx?.subcategory || "", segments, source, kind: k,
         });
         S.clues.push(saved);
+        S.justSaved = saved.id;
+        setTimeout(() => { S.justSaved = null; }, 1500);
       }
       closeOverlay();
-      toast(!S.settings.lumen_enabled || k === "indicator" ? "Saved to your notebook" : clue ? "Saved. The Lumen card updates too." : "Saved. A flashcard is on its way to Lumen.", "good");
+      const n = progress().clues;
+      if (clue) toast(S.settings.lumen_enabled && k !== "indicator" ? "Saved. The Lumen card updates too." : "Saved", "good");
+      else toast((k === "indicator" || !S.settings.lumen_enabled ? "Saved to your notebook" : "Saved. A flashcard is on its way to Lumen") + ` · ${plural(n, "clue")} today`, "celebrate");
       render();
       pollSoon();
     } catch (e) {
@@ -642,39 +675,60 @@ function filterSummary() {
   ].join("  ·  ");
 }
 
+function greeting() {
+  const hr = new Date().getHours();
+  return hr < 5 ? "Studying late" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+}
+
+function statTile(value, label, iconName, cls = "") {
+  return h("div", { class: "stat " + cls }, h("span", { class: "stat-icon" }, icon(iconName, 18)), h("div", {}, h("div", { class: "stat-value" }, value), h("div", { class: "stat-label" }, label)));
+}
+
 function setupView() {
   const chosenWithSubs = Object.keys(CATEGORIES).filter((c) => S.filters.cats[c] && CATEGORIES[c].length);
+  const p = progress();
+  const fresh = !S.clues.length;
+  const modeCard = (v, title, desc, ic) =>
+    h("button", { class: "mode" + (S.kind === v ? " on" : ""), onclick: () => { S.kind = v; S.queue = []; persistUi(); render(); } },
+      h("span", { class: "mode-icon" }, icon(ic, 20)), h("span", { class: "mode-text" }, h("b", {}, title), h("span", {}, desc)),
+      h("span", { class: "mode-check" }, icon("check", 14)));
   return h("div", { class: "setup" },
-    h("h1", {}, "What are you studying?"),
-    h("p", { class: "lede" }, "Play a question, see which of the clues you missed actually come up again, and write those down. Each clue you save becomes a flashcard in Lumen."),
-    h("div", { class: "card" },
-      h("div", { class: "frow" }, h("div", { class: "label" }, "Questions"),
-        h("div", { class: "seg" },
-          h("button", { class: S.kind === "tossup" ? "on" : "", onclick: () => { S.kind = "tossup"; S.queue = []; persistUi(); render(); } }, "Tossups"),
-          h("button", { class: S.kind === "bonus" ? "on" : "", onclick: () => { S.kind = "bonus"; S.queue = []; persistUi(); render(); } }, "Bonuses"))),
-      h("div", { class: "frow" }, h("div", { class: "label" }, "Difficulty"),
+    h("div", { class: "hero" },
+      h("h1", {}, fresh ? "Welcome to Prism" : greeting()),
+      h("p", { class: "lede" }, fresh
+        ? "Play a question, see which of the clues you missed actually come up again, and write those down. Each clue you save becomes a flashcard in Lumen."
+        : p.clues ? `You've written ${plural(p.clues, "clue")} on ${plural(p.answers, "answer")} today. Keep going.` : "Pick up where you left off. Every clue you save becomes a flashcard in Lumen.")),
+    fresh ? null : h("div", { class: "stats" },
+      statTile(p.clues, "clues today", "pencil", p.clues ? "lit" : ""),
+      statTile(p.streak, p.streak === 1 ? "day streak" : "days in a row", "flame", p.streak >= 2 ? "lit" : ""),
+      statTile(S.clues.length, "in your notebook", "book"),
+      statTile(S.lumen.synced || 0, "cards in Lumen", "layers")),
+    h("section", { class: "card setup-card" },
+      h("div", { class: "fgroup" }, h("div", { class: "label" }, "Question type"),
+        h("div", { class: "modes" },
+          modeCard("tossup", "Tossups", "Read clue by clue. Buzz when you know it.", "bolt"),
+          modeCard("bonus", "Bonuses", "A lead-in, then three parts to answer.", "layers"))),
+      h("div", { class: "fgroup" }, h("div", { class: "label" }, "Difficulty", h("span", { class: "label-hint" }, S.filters.diffs.length ? "" : "Every level")),
         h("div", { class: "chips" }, DIFFICULTIES.map(([n, name]) =>
           h("button", { class: "chip" + (S.filters.diffs.includes(n) ? " on" : ""), title: name, onclick: () => toggleDiff(n) }, h("b", {}, n), DIFF_SHORT[n])))),
-      h("div", { class: "frow" }, h("div", { class: "label" }, "Categories"),
-        h("div", {},
-          h("div", { class: "chips" }, Object.keys(CATEGORIES).map((c) =>
-            h("button", { class: "chip" + (S.filters.cats[c] ? " on" : ""), onclick: () => toggleCat(c) }, c))),
+      h("div", { class: "fgroup" }, h("div", { class: "label" }, "Categories", h("span", { class: "label-hint" }, Object.keys(S.filters.cats).length ? "" : "Every category")),
+        h("div", { class: "chips" }, Object.keys(CATEGORIES).map((c) =>
+          h("button", { class: "chip cat" + (S.filters.cats[c] ? " on" : ""), style: catStyle(c), onclick: () => toggleCat(c) }, catDot(c), c))),
+        chosenWithSubs.length || activeAlternates(S.filters).length ? h("div", { class: "subs" },
           chosenWithSubs.map((c) =>
-            h("div", { class: "subrow" }, h("span", { class: "faint small" }, c),
+            h("div", { class: "subrow", style: catStyle(c) }, h("span", { class: "subrow-name" }, catDot(c), c),
               h("div", { class: "chips" }, CATEGORIES[c].map((s) => {
                 const on = S.filters.cats[c] === true || S.filters.cats[c].includes(s);
                 return h("button", { class: "chip sub" + (on ? " on" : ""), onclick: () => toggleSub(c, s) }, s.replace(" " + c, "").replace(" Fine Arts", ""));
               })))),
           activeAlternates(S.filters).map((parent) =>
-            h("div", { class: "subrow alt" }, h("span", { class: "faint small" }, parent === "Literature" ? "Lit. type" : parent),
+            h("div", { class: "subrow alt" }, h("span", { class: "subrow-name" }, parent === "Literature" ? "Lit. type" : parent),
               h("div", { class: "chips" }, ALTERNATES[parent].map((a) =>
                 h("button", { class: "chip sub" + ((S.filters.alts[parent] || []).includes(a) ? " on" : ""), onclick: () => toggleAlt(parent, a) }, a)),
-                !(S.filters.alts[parent] || []).length ? h("span", { class: "faint small" }, "all") : null))),
-          !Object.keys(S.filters.cats).length ? h("div", { class: "faint small pad-t" }, "Nothing picked means every category.") : null)),
-    ),
-    h("div", { class: "start-row" },
-      h("button", { class: "btn primary big", onclick: nextQuestion }, "Start", h("kbd", {}, "N")),
-      !S.filters.diffs.length ? h("span", { class: "faint small" }, "No level picked means every level.") : null)
+                !(S.filters.alts[parent] || []).length ? h("span", { class: "faint small" }, "all") : null)))) : null)),
+    h("div", { class: "actionbar" },
+      h("div", { class: "actionbar-text" }, h("b", {}, S.kind === "bonus" ? "Bonuses" : "Tossups"), h("span", {}, filterSummary().split("  ·  ").slice(1).join(" · "))),
+      h("button", { class: "btn primary big", onclick: nextQuestion }, "Start studying", icon("arrow", 18), h("kbd", {}, "N")))
   );
 }
 
@@ -721,6 +775,8 @@ function startReading() {
     r.shown++;
     const el = document.getElementById("reading-text");
     if (el) el.textContent = r.words.slice(0, r.shown).join(" ");
+    const bar = document.querySelector(".read-progress span");
+    if (bar) bar.style.width = Math.round((100 * r.shown) / r.words.length) + "%";
     if (r.shown >= r.words.length) {
       r.done = true;
       stopReading();
@@ -803,6 +859,7 @@ function readingView() {
     h("div", { class: "filterbar" }, h("span", {}, filterSummary()), h("button", { class: "link", onclick: () => { stopReading(); S.phase = "setup"; render(); } }, "Change")),
     h("div", { class: "card question" },
       meta(S.q),
+      h("div", { class: "read-progress" }, h("span", { style: `width:${Math.round((100 * r.shown) / Math.max(1, r.words.length))}%` })),
       h("div", { class: "reading", id: "reading-text" }, r.words.slice(0, r.shown).join(" ")),
       answering
         ? h("div", { class: "answer-row" }, input,
@@ -928,11 +985,11 @@ function reviewView() {
   return h("div", { class: "review" },
     h("div", { class: "review-main" },
       h("div", { class: "filterbar" }, h("span", {}, filterSummary()), h("button", { class: "link", onclick: () => { S.phase = "setup"; render(); } }, "Change")),
-      h("div", { class: "card answer-card" },
+      h("div", { class: "card answer-card" + (rv.kind === "tossup" && rv.status === "correct" ? " won" : "") },
         meta(q),
         h("div", { class: "answer-line", html: safeAnswerHtml(ctx.answerHtml || ctx.answerPlain) }),
         h("div", { class: "answer-sub" }, result, rankLine(ctx))),
-      advice ? h("div", { class: "advice" }, advice) : null,
+      advice ? h("div", { class: "advice" + (worth ? " hot" : "") }, h("span", { class: "advice-icon" }, icon(worth ? "target" : "bulb", 18)), h("span", {}, advice)) : null,
       h("div", { class: "card clues" },
         h("div", { class: "label" }, "Clues in this question", h("span", { class: "legend" }, h("mark", { class: "hit h3" }, "common"), h("mark", { class: "hit h2" }, "repeats"), h("mark", { class: "hit h1" }, "once"))),
         rows.map((r) => r.row)),
@@ -1013,26 +1070,26 @@ function notebookView() {
   const answers = groups.reduce((n, [, a]) => n + a.length, 0);
   return h("div", { class: "notebook" },
     h("div", { class: "nb-head" },
-      h("div", {}, h("h1", {}, "Notebook"), h("div", { class: "faint" }, `${plural(S.clues.length, "clue")} on ${plural(new Set(S.clues.map((c) => answerKey(c.answer))).size, "answer")}`)),
+      h("div", {}, h("h1", {}, "Notebook"), h("div", { class: "sub-lede" }, h("b", {}, S.clues.length), ` ${S.clues.length === 1 ? "clue" : "clues"} on `, h("b", {}, new Set(S.clues.map((c) => answerKey(c.answer))).size), " answers")),
       h("div", { class: "nb-tools" },
         h("div", { class: "seg" },
           h("button", { class: S.nbMode === "day" ? "on" : "", onclick: () => { S.nbMode = "day"; persistUi(); render(); } }, "By day"),
           h("button", { class: S.nbMode === "subject" ? "on" : "", onclick: () => { S.nbMode = "subject"; persistUi(); render(); } }, "By subject")),
         h("div", { class: "searchbox" }, icon("search", 15), h("input", { class: "input", placeholder: "Search clues", value: S.nbSearch, id: "nb-search",
           oninput: (e) => { S.nbSearch = e.target.value; render(); const el = document.getElementById("nb-search"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } })),
-        h("button", { class: "btn", onclick: async () => { await navigator.clipboard.writeText(markdown(S.clues)); toast("Copied as Markdown", "good"); } }, "Copy as Markdown"),
+        h("button", { class: "btn", onclick: async () => { await navigator.clipboard.writeText(markdown(S.clues)); toast("Copied as Markdown", "good"); } }, icon("copy", 15), "Copy"),
         h("button", { class: "btn", onclick: async () => {
           try { const r = await server.exportMarkdown(markdown(S.clues)); toast(`Saved “${r.name}” to Downloads`, "good"); } catch (e) { toast(e.message, "bad"); }
-        } }, "Save to Downloads"))),
+        } }, icon("download", 15), "Save .md"))),
     !S.clues.length
-      ? h("div", { class: "card panel-empty" }, icon("book", 28), h("div", {}, "Clues you write down while studying collect here, grouped by answer."), h("button", { class: "btn primary", onclick: () => { S.view = "study"; render(); } }, "Study a question"))
-      : !answers ? h("div", { class: "card panel-empty" }, "Nothing matches that search.")
+      ? h("div", { class: "card panel-empty big" }, h("span", { class: "empty-icon" }, icon("book", 28)), h("h3", {}, "Your notebook is empty"), h("div", {}, "Clues you write down while studying collect here, grouped by answer, one page per day."), h("button", { class: "btn primary", onclick: () => { S.view = "study"; render(); } }, "Study a question", icon("arrow", 16)))
+      : !answers ? h("div", { class: "card panel-empty big" }, h("span", { class: "empty-icon" }, icon("search", 28)), h("h3", {}, "No matches"), h("div", {}, `Nothing in your notebook mentions “${S.nbSearch}”.`), h("button", { class: "btn", onclick: () => { S.nbSearch = ""; render(); } }, "Clear search"))
       : groups.map(([cat, list]) =>
-          h("section", { class: "nb-cat" },
-            h("h2", {}, cat),
+          h("section", { class: "nb-cat", style: catStyle(cat) },
+            h("h2", {}, catDot(cat), cat, h("span", { class: "h2-count" }, list.length)),
             h("div", { class: "nb-grid" }, list.map(([, clues]) =>
               h("div", { class: "card nb-answer" },
-                h("div", { class: "nb-answer-head" }, h("h3", {}, clues[0].answer),
+                h("div", { class: "nb-answer-head" }, h("div", {}, h("h3", {}, clues[0].answer), h("div", { class: "faint small" }, [clues[0].subcategory, plural(clues.length, "clue")].filter(Boolean).join(" · "))),
                   h("button", { class: "link", onclick: () => exploreAnswer(clues[0].answer, clues[0].category, clues[0].subcategory) }, "Explore")),
                 h("ul", { class: "bullets" }, sortClues(clues).map((c) => clueItem(c))))))))
   );
@@ -1105,7 +1162,7 @@ function exploreView() {
         ex.list && !list.length ? h("div", { class: "panel-empty" }, "Not in this list.", h("button", { class: "btn", onclick: () => exploreAnswer(ex.filter.trim()) }, `Search the database for “${ex.filter.trim()}”`)) : null)),
     h("div", { class: "ex-main" },
       !ctx
-        ? h("div", { class: "card panel-empty" }, "Pick an answer to see the clues writers use for it most.")
+        ? h("div", { class: "card panel-empty big" }, h("span", { class: "empty-icon" }, icon("compass", 28)), h("h3", {}, "Explore an answer"), h("div", {}, "Pick one from the list to see the clues writers reach for most, or type any answer and press ↵."))
         : [
             h("div", { class: "card answer-card" }, h("div", { class: "answer-line" }, ctx.answer), h("div", { class: "answer-sub" }, rankLine(ctx))),
             myClues(ctx),
@@ -1199,12 +1256,13 @@ function render() {
   const app = document.getElementById("app");
   const scroll = {};
   for (const el of app.querySelectorAll("[data-scroll]")) scroll[el.dataset.scroll] = el.scrollTop;
-  const tab = (id, name) => h("button", { class: S.view === id ? "on" : "", onclick: () => { S.view = id; if (id === "explore" && !S.explore.list) loadFrequency(); render(); } }, name,
+  const ICON_OF = { study: "target", notebook: "book", explore: "compass" };
+  const tab = (id, name) => h("button", { class: S.view === id ? "on" : "", onclick: () => { S.view = id; if (id === "explore" && !S.explore.list) loadFrequency(); render(); } }, icon(ICON_OF[id], 16), name,
     id === "notebook" && S.clues.length ? h("span", { class: "count" }, S.clues.length) : null);
   const view = S.view === "study" ? studyView() : S.view === "notebook" ? notebookView() : exploreView();
   app.replaceChildren(
     h("header", { class: "top" },
-      h("div", { class: "brand" }, h("span", { class: "logo" }), "Prism"),
+      h("div", { class: "brand" }, h("span", { class: "logo", html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 4l8 14H4z"/><path d="M12 4v14" opacity=".55"/></svg>' }), "Prism"),
       h("nav", { class: "nav" }, tab("study", "Study"), tab("notebook", "Notebook"), tab("explore", "Explore")),
       h("div", { class: "top-right" }, lumenPill())),
     h("main", { class: "view-" + S.view + (S.view === "study" ? " phase-" + S.phase : "") }, view)
