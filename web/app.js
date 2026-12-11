@@ -437,13 +437,28 @@ function readSegments(root) {
   return out;
 }
 
+// Where the last press happened, so a sheet grows out of the control that opened it.
+let lastPress = null;
+document.addEventListener("pointerdown", (e) => { lastPress = { x: e.clientX, y: e.clientY }; }, true);
+
 function closeOverlay() {
-  document.getElementById("overlays").replaceChildren();
+  const back = document.querySelector("#overlays .backdrop:not(.closing)");
+  if (!back) return;
+  // leave the way it came: shrink back toward its origin, then go
+  back.classList.add("closing");
+  setTimeout(() => back.remove(), 180);
 }
 
 function overlay(content, cls = "") {
-  const back = h("div", { class: "backdrop", onmousedown: (e) => { if (e.target === back) closeOverlay(); } }, h("div", { class: "modal " + cls }, content));
+  const prev = document.querySelector("#overlays .backdrop:not(.closing)");
+  const modal = h("div", { class: "modal " + cls, role: "dialog", "aria-modal": "true" }, content);
+  const back = h("div", { class: "backdrop", onmousedown: (e) => { if (e.target === back) closeOverlay(); } }, modal);
+  if (prev) { back.style.animation = "none"; modal.style.animation = "none"; } // a re-render in place, not a new sheet
   document.getElementById("overlays").replaceChildren(back);
+  if (lastPress && !prev) {
+    const r = modal.getBoundingClientRect();
+    modal.style.transformOrigin = `${Math.round(lastPress.x - r.left)}px ${Math.round(lastPress.y - r.top)}px`;
+  }
   return back;
 }
 
@@ -1183,7 +1198,7 @@ function lumenPill() {
   else if (L.errors) { cls = "bad"; text = `${plural(L.errors, "card")} had a problem`; }
   else if (L.pending && L.state === "closed") { cls = "wait"; text = `${L.pending} waiting for Lumen to open`; }
   else if (L.pending) { cls = "wait"; text = `Adding ${L.pending} to Lumen…`; }
-  return h("button", { class: "pill " + cls, title: L.message || "Lumen settings", onclick: openSettings }, h("span", { class: "dot" }), text);
+  return h("button", { class: "pill " + cls, title: (L.message ? L.message + " " : "") + "Lumen settings (⌘,)", onclick: openSettings }, h("span", { class: "dot" }), text);
 }
 
 function openSettings() {
@@ -1252,12 +1267,17 @@ function pollSoon() {
 
 // ------------------------------------------------------------------ shell
 
+let lastScreen = "";
+addEventListener("scroll", () => document.querySelector(".top")?.classList.toggle("scrolled", scrollY > 2), { passive: true });
+
 function render() {
   const app = document.getElementById("app");
+  const screen = S.view + ":" + (S.view === "study" ? S.phase : "");
   const scroll = {};
   for (const el of app.querySelectorAll("[data-scroll]")) scroll[el.dataset.scroll] = el.scrollTop;
   const ICON_OF = { study: "target", notebook: "book", explore: "compass" };
-  const tab = (id, name) => h("button", { class: S.view === id ? "on" : "", onclick: () => { S.view = id; if (id === "explore" && !S.explore.list) loadFrequency(); render(); } }, icon(ICON_OF[id], 16), name,
+  const KEY_OF = { study: 1, notebook: 2, explore: 3 };
+  const tab = (id, name) => h("button", { class: S.view === id ? "on" : "", title: `${name} (⌘${KEY_OF[id]})`, "aria-current": S.view === id ? "page" : null, onclick: () => { S.view = id; if (id === "explore" && !S.explore.list) loadFrequency(); render(); } }, icon(ICON_OF[id], 16), name,
     id === "notebook" && S.clues.length ? h("span", { class: "count" }, S.clues.length) : null);
   const view = S.view === "study" ? studyView() : S.view === "notebook" ? notebookView() : exploreView();
   app.replaceChildren(
@@ -1265,14 +1285,23 @@ function render() {
       h("div", { class: "brand" }, h("span", { class: "logo", html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 4l8 14H4z"/><path d="M12 4v14" opacity=".55"/></svg>' }), "Prism"),
       h("nav", { class: "nav" }, tab("study", "Study"), tab("notebook", "Notebook"), tab("explore", "Explore")),
       h("div", { class: "top-right" }, lumenPill())),
-    h("main", { class: "view-" + S.view + (S.view === "study" ? " phase-" + S.phase : "") }, view)
+    h("main", { class: "view-" + S.view + (S.view === "study" ? " phase-" + S.phase : "") + (screen !== lastScreen ? " entering" : "") }, view)
   );
+  lastScreen = screen;
+  app.querySelector(".top").classList.toggle("scrolled", scrollY > 2);
   for (const el of app.querySelectorAll("[data-scroll]")) if (scroll[el.dataset.scroll]) el.scrollTop = scroll[el.dataset.scroll];
   app.querySelector("[data-autofocus]")?.focus();
 }
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeOverlay(); hidePop(); return; }
+  const cmd = e.metaKey || e.ctrlKey;
+  if (cmd && !e.altKey && !e.shiftKey) {
+    const go = { 1: "study", 2: "notebook", 3: "explore" }[e.key];
+    if (go) { e.preventDefault(); closeOverlay(); S.view = go; if (go === "explore" && !S.explore.list) loadFrequency(); render(); return; }
+    if (e.key === ",") { e.preventDefault(); openSettings(); return; }
+    if (e.key.toLowerCase() === "f" && S.view !== "study") { e.preventDefault(); document.getElementById(S.view === "notebook" ? "nb-search" : "ex-search")?.focus(); return; }
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
   if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return;
