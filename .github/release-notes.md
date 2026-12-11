@@ -1,14 +1,12 @@
-## What's new in 0.2
+## What's new in 0.3
 
-A redesigned Prism that matches the new Lumen:
+A quieter, more focused Prism:
 
-- A cleaner Mac look with Apple's system colours, in light and dark mode
-- A study screen that shows today's clues, your streak and your cards in Lumen
-- Tossups and Bonuses as two clear choices, with colour-coded categories
-- A progress bar while a question is read
-- A frosted confirmation each time a clue is saved
-- Keyboard shortcuts: ⌘1, ⌘2 and ⌘3 switch sections, ⌘, opens Lumen settings, ⌘F searches
-- Respects your Mac's Reduce motion, Reduce transparency and Increase contrast settings
+- A new flat app icon and a buzzer-amber accent of its own, while Lumen gets its own index-card blue
+- Calmer screens: grey chrome, with colour kept for the clues that matter and the one button to press
+- The study screen shows today's date and your numbers plainly, with no greeting or decoration
+- Lighter type, smaller corners, and no glowing, pulsing or bouncing effects
+- Still works with Lumen 0.2 or newer
 
 ## Download
 

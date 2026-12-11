@@ -32,7 +32,7 @@ import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 WEB_DIR = os.path.join(HERE, "web")
@@ -680,7 +680,7 @@ def main() -> None:
             wait_forever()
         else:
             webview.create_window(
-                "Prism", url, width=1280, height=840, min_size=(900, 600), background_color="#f6f5f2", text_select=True
+                "Prism", url, width=1280, height=840, min_size=(900, 600), background_color="#f5f5f7", text_select=True
             )
             # keep small things (like the word lists Prism learns per category) between launches
             webview.start(private_mode=False, storage_path=os.path.join(data_dir(), "webview"))

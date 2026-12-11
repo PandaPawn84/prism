@@ -33,9 +33,7 @@ const ICONS = {
   book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11"/>',
   target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>',
   compass: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
-  sparkle: '<path d="M12 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8 1.8-5zM18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/>',
   bolt: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z"/>',
-  flame: '<path d="M12 21a6 6 0 0 0 6-6c0-3.5-2.5-5.5-3.5-8.5-1.5 1.5-2 3-2 4.5C11 9.5 10 8 10 5.5 7.5 7.5 6 10.5 6 15a6 6 0 0 0 6 6z"/>',
   layers: '<path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8 12 3.5zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -48,7 +46,7 @@ const icon = (name, size = 16) =>
   });
 
 function toast(text, kind = "") {
-  const lead = kind === "celebrate" ? icon("sparkle", 16) : kind === "good" ? icon("check", 16) : kind === "bad" ? icon("x", 16) : null;
+  const lead = kind === "celebrate" || kind === "good" ? icon("check", 16) : kind === "bad" ? icon("x", 16) : null;
   const el = h("div", { class: "toast " + kind }, lead, h("span", {}, text));
   document.getElementById("toasts").append(el);
   setTimeout(() => el.classList.add("out"), 2600);
@@ -690,13 +688,10 @@ function filterSummary() {
   ].join("  ·  ");
 }
 
-function greeting() {
-  const hr = new Date().getHours();
-  return hr < 5 ? "Studying late" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-}
+const today = () => new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
-function statTile(value, label, iconName, cls = "") {
-  return h("div", { class: "stat " + cls }, h("span", { class: "stat-icon" }, icon(iconName, 18)), h("div", {}, h("div", { class: "stat-value" }, value), h("div", { class: "stat-label" }, label)));
+function statTile(value, label, cls = "") {
+  return h("div", { class: "stat " + cls }, h("div", { class: "stat-value" }, value), h("div", { class: "stat-label" }, label));
 }
 
 function setupView() {
@@ -706,18 +701,18 @@ function setupView() {
   const modeCard = (v, title, desc, ic) =>
     h("button", { class: "mode" + (S.kind === v ? " on" : ""), onclick: () => { S.kind = v; S.queue = []; persistUi(); render(); } },
       h("span", { class: "mode-icon" }, icon(ic, 20)), h("span", { class: "mode-text" }, h("b", {}, title), h("span", {}, desc)),
-      h("span", { class: "mode-check" }, icon("check", 14)));
+      null);
   return h("div", { class: "setup" },
     h("div", { class: "hero" },
-      h("h1", {}, fresh ? "Welcome to Prism" : greeting()),
+      h("h1", {}, "Study"),
       h("p", { class: "lede" }, fresh
-        ? "Play a question, see which of the clues you missed actually come up again, and write those down. Each clue you save becomes a flashcard in Lumen."
-        : p.clues ? `You've written ${plural(p.clues, "clue")} on ${plural(p.answers, "answer")} today. Keep going.` : "Pick up where you left off. Every clue you save becomes a flashcard in Lumen.")),
+        ? "Play a question, see which of the clues you missed come up again, and write those down. Each clue you save becomes a flashcard in Lumen."
+        : today())),
     fresh ? null : h("div", { class: "stats" },
-      statTile(p.clues, "clues today", "pencil", p.clues ? "lit" : ""),
-      statTile(p.streak, p.streak === 1 ? "day streak" : "days in a row", "flame", p.streak >= 2 ? "lit" : ""),
-      statTile(S.clues.length, "in your notebook", "book"),
-      statTile(S.lumen.synced || 0, "cards in Lumen", "layers")),
+      statTile(p.clues, p.answers ? `Clues today, on ${plural(p.answers, "answer")}` : "Clues today", "key"),
+      statTile(p.streak, "Days in a row"),
+      statTile(S.clues.length, "Clues in your notebook"),
+      statTile(S.lumen.synced || 0, "Cards in Lumen")),
     h("section", { class: "card setup-card" },
       h("div", { class: "fgroup" }, h("div", { class: "label" }, "Question type"),
         h("div", { class: "modes" },
@@ -1282,7 +1277,7 @@ function render() {
   const view = S.view === "study" ? studyView() : S.view === "notebook" ? notebookView() : exploreView();
   app.replaceChildren(
     h("header", { class: "top" },
-      h("div", { class: "brand" }, h("span", { class: "logo", html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 4l8 14H4z"/><path d="M12 4v14" opacity=".55"/></svg>' }), "Prism"),
+      h("div", { class: "brand" }, h("span", { class: "logo", html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="white" aria-hidden="true"><path d="M12 3.5l2.6 4.7H9.4zM8.6 9.9h6.8l2.1 3.8H6.5zM5.6 15.4h12.8l2.2 4.1H3.4z"/></svg>' }), "Prism"),
       h("nav", { class: "nav" }, tab("study", "Study"), tab("notebook", "Notebook"), tab("explore", "Explore")),
       h("div", { class: "top-right" }, lumenPill())),
     h("main", { class: "view-" + S.view + (S.view === "study" ? " phase-" + S.phase : "") + (screen !== lastScreen ? " entering" : "") }, view)

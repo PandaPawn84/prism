@@ -16,10 +16,22 @@ def rrect_dist(px, py, lo=100, hi=924, r=185):
 
 cover = lambda d: max(0.0, min(1.0, 0.5 - d))  # signed distance -> pixel coverage
 
-TRI = [(512, 290), (292, 690), (732, 690)]
-IN = ((150, 585), (402, 490))          # white light going in
-MID = ((402, 490), (622, 490))         # faint path through the glass
-OUT = [((622, 490), (880, 430), (255, 138, 92)), ((622, 490), (880, 520), (255, 211, 92)), ((622, 490), (880, 610), (127, 224, 195))]
+# A flat prism: one solid triangle on a solid tile, cut into three bands,
+# like a question split into its clues. No gradient, no glow.
+TILE = (194, 96, 14)      # buzzer amber, a step brighter than the in-app accent
+TRI = [(512, 270), (262, 730), (762, 730)]
+CUTS = (423, 576)         # y of the two gaps between bands
+GAP = 15                  # half-height of each gap
+
+def tri_dist(px, py):
+    """Signed distance to the triangle (negative inside), rounded corners via offset."""
+    d = []
+    for i in range(3):
+        (ax, ay), (bx, by) = TRI[i], TRI[(i + 1) % 3]
+        nx, ny = -(by - ay), bx - ax
+        L = math.hypot(nx, ny)
+        d.append(((px - ax) * nx + (py - ay) * ny) / L)
+    return max(d)
 
 def over(dst, src, a):
     return tuple(d + (s - d) * a for d, s in zip(dst, src))
@@ -33,18 +45,13 @@ for y in range(N):
         d = rrect_dist(px, py)
         alpha = cover(d)
         if alpha <= 0:
-            # soft shadow under the tile, like Lumen's icon
             s = max(0.0, 1 - rrect_dist(px, py - 10) / 26) ** 2 * 0.22 if d < 40 else 0
             row += bytes((0, 0, 0, int(s * 255)))
             continue
-        t = (py - 100) / 824
-        col = (58 + (30 - 58) * t, 60 + (31 - 60) * t, 110 + (64 - 110) * t)   # deep indigo, darker than Lumen's
-        col = over(col, (255, 255, 255), cover(seg_dist(px, py, *IN[0], *IN[1]) - 11))
-        col = over(col, (255, 255, 255), 0.35 * cover(seg_dist(px, py, *MID[0], *MID[1]) - 7))
-        for a, b, c in OUT:
-            col = over(col, c, cover(seg_dist(px, py, *a, *b) - 13))
-        dt = min(seg_dist(px, py, *TRI[i], *TRI[(i + 1) % 3]) for i in range(3))
-        col = over(col, (255, 255, 255), cover(dt - 17))
+        col = TILE
+        inside = cover(tri_dist(px, py))   # triangle body
+        gap = max(cover(abs(py - c) - GAP) for c in CUTS)
+        col = over(col, (255, 255, 255), inside * (1 - gap))
         row += bytes((int(col[0]), int(col[1]), int(col[2]), int(alpha * 255)))
     rows.append(b"\x00" + bytes(row))
 
